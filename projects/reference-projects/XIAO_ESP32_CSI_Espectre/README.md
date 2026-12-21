@@ -12,13 +12,9 @@
   <img src="https://img.shields.io/badge/Component-ESPHome-orange" alt="esphome">
 </p>
 
-**Motion detection system based on Wi-Fi spectre analysis (CSI), with native Home Assistant integration via ESPHome.**
+**Turn a [XIAO ESP32 board](https://www.seeedstudio.com/ESP32-Series-c-2580.html) into a motion sensor with ESPectre and ESPHome.** When someone moves in a room, the Wi-Fi signals traveling between the router and the XIAO change. It's like when you move your hand in front of a flashlight and see the shadow change. ESPectre measures these changes using Channel State Information (CSI) from the board's Wi-Fi connection.
 
-When someone moves in a room, they "disturb" the Wi-Fi waves traveling between the router and the sensor. It's like when you move your hand in front of a flashlight and see the shadow change.
-
-The ESP32 device "listens" to these changes and understands if there's movement.
-
-Want to understand the technical details? See [ALGORITHMS.md](ALGORITHMS.md) for CSI explanation and signal processing documentation.
+**[Set up ESPectre 3.x on a XIAO](SETUP.md#quick-start)** using the [included YAML](examples/espectre-xiao.yaml). ESPHome's built-in ESPectre component fetches the matching SDK from the Espressif Component Registry during the first build.
 
 > **Notice**
 >
@@ -33,7 +29,7 @@ Want to understand the technical details? See [ALGORITHMS.md](ALGORITHMS.md) for
 
 ## Table of Contents
 
-- [Feature](#feature)
+- [Features](#features)
 - [What You Need](#what-you-need)
 - [Quick Start](#quick-start)
 - [System Architecture](#system-architecture)
@@ -45,15 +41,13 @@ Want to understand the technical details? See [ALGORITHMS.md](ALGORITHMS.md) for
 
 ---
 
-## Feature
+<a name="feature"></a>
 
-- **Wi-Fi-based motion detection**: Detects human movement using Wi-Fi signals only — no cameras, no microphones, ensuring full privacy
+## Features
 
-- **Minimal hardware, fast setup**: Requires just a XIAO ESP32 board and can be set up in 10–15 minutes, with a total cost of around $7
-
-- **Completely non-intrusive**: No wearables or physical sensors needed — users don’t have to carry or wear anything
-
-- **Works through walls**: Wi-Fi signals penetrate walls, enabling reliable motion detection across rooms
+- **Wi-Fi motion detection.** Use the XIAO and your existing router. You don't need a camera, microphone, or wearable device.
+- **Local processing.** The XIAO detects motion even when Home Assistant is offline. You can watch the readings in a terminal.
+- **Home Assistant integration.** Trigger automations, adjust sensitivity, and recalibrate the sensor without reinstalling the firmware.
 
 ---
 
@@ -61,149 +55,72 @@ Want to understand the technical details? See [ALGORITHMS.md](ALGORITHMS.md) for
 
 ### Hardware
 
-- **2.4GHz Wi-Fi Router** - the one you already have at home works fine
-- [**ESP32 with CSI support**](https://www.seeedstudio.com/ESP32-Series-c-2580.html) - XIAO ESP32-C3 / XIAO ESP32-C6 / XIAO ESP32-S3, XIAO ESP32-C5 supported experimentally.
+- A XIAO ESP32-C3, C5, C6, or S3 and a USB-C data cable. If your board requires an external antenna, attach it before powering the board.
+- A 2.4 GHz Wi-Fi network with IPv4. For this example, the Wi-Fi gateway needs to respond to pings.
 
-### Software (All Free)
+| Board | Value for `xiao_board` | CPU (max.) | Wi-Fi | Onboard PSRAM |
+| --- | --- | --- | --- | --- |
+| [XIAO ESP32-C6](https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/) | `seeed_xiao_esp32c6` | RISC-V, 160 MHz | Wi-Fi 6 | None |
+| [XIAO ESP32-S3](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/) | `seeed_xiao_esp32s3` | Xtensa LX7, 240 MHz | Wi-Fi 4 | 8 MB |
+| [XIAO ESP32-C3](https://wiki.seeedstudio.com/XIAO_ESP32C3_Getting_Started/) | `seeed_xiao_esp32c3` | RISC-V, 160 MHz | Wi-Fi 4 | None |
+| [XIAO ESP32-C5](https://wiki.seeedstudio.com/xiao_esp32c5_getting_started/) | `seeed_xiao_esp32c5` | RISC-V, 240 MHz | Wi-Fi 6 | 8 MB |
 
-- **Python 3.12** (⚠️ Python 3.14 has known issues with ESPHome)
-- **ESPHome** (integrated in Home Assistant or standalone)
-- **Home Assistant** (on Raspberry Pi, PC, NAS, or cloud.It is recommended, but optional)
+The C5 also supports 5 GHz. For this walkthrough, use a 2.4 GHz network with any of the four boards. The example runs without PSRAM.
+
+<a name="software-all-free"></a>
+
+### Software
+
+- [ESPHome 2026.12.0 or later](https://esphome.io/install/). Choose Device Builder for a graphical interface or the command-line tool to work in a terminal.
+- Home Assistant on the same local network if you want to set up automations.
 
 ---
 
 ## Quick Start
 
+**Upgrading an existing sensor?** [Back up your YAML and secrets](SETUP.md#upgrade-an-existing-sensor) first. If you use Home Assistant, update it to 2026.9.0 or later before installing the firmware.
+
 ### 1. Install ESPHome
 
-```bash
-# Create virtual environment (recommended)
-python3 -m venv venv
-source venv/bin/activate  # On macOS/Linux
-# venv\Scripts\activate   # On Windows
-
-# Install ESPHome
-pip install esphome
-```
-
-The reason we recommend downloading and running ESPHome on a computer terminal, rather than directly within Home Assistant, is that the binary files generated by PlatformIO (PIO) are quite large. The Home Assistant environment is unable to handle such large temporary and system files reliably, which can ultimately cause the build or deployment process to fail.
-
-For example, during our testing we observed the following message:
->We found 1.63GB of unnecessary PlatformIO system data (temporary files, unnecessary packages, etc.). Use pio system prune --dry-run to list them or pio system prune to save disk space.
-
----
+Follow the [installation instructions](SETUP.md#install-esphome) for Device Builder, Python, or Docker.
 
 ### 2. Download a configuration file
 
-Download the example configuration for your hardware:
+Download [espectre-xiao.yaml](examples/espectre-xiao.yaml) and set `xiao_board` under `substitutions` to the value in the [hardware table](#hardware). The default is the C6. If you cloned this repository, you can also use a [local preset](SETUP.md#choose-your-xiao) to keep the original device name.
 
-| Platform | Configuration File | CPU | WiFi | PSRAM | Status |
-|----------|-------------------|-----|------|-------|--------|
-| **XIAO ESP32-C6** | [espectre-c6.yaml](examples/espectre-c6.yaml) | RISC-V @ 160MHz | WiFi 6 | ❌ | ✅ Tested |
-| **XIAO ESP32-S3** | [espectre-s3.yaml](examples/espectre-s3.yaml) | Xtensa @ 240MHz | WiFi 4 | ✅ 8MB | ✅ Tested |
-| **XIAO ESP32-C3** | [espectre-c3.yaml](examples/espectre-c3.yaml) | RISC-V @ 160MHz | WiFi 4 | ❌ | ✅ Tested ² |
-| **XIAO ESP32-C5** | [espectre-c5.yaml](examples/espectre-c5.yaml) | RISC-V @ 240MHz | WiFi 6 | ❌ | ⚠️ Experimental ¹ |
+<a name="4-configure-wifi"></a>
 
-**Recommendations**:
-- **XIAO ESP32-C6**: Best for WiFi 6 environments, standard motion detection
-- **XIAO ESP32-S3**: Best for advanced applications, future ML features (more memory)
-- **XIAO ESP32-C3**: Budget-friendly option
+### 3. Configure Wi-Fi and encryption
 
-These files are pre-configured to download the component automatically from GitHub.
+Set `wifi_ssid`, `wifi_password`, and `xiao_api_key` in ESPHome's private [secrets file](SETUP.md#configure-wi-fi-and-encryption) before installing the firmware. Reuse the board's existing API key if it has one.
 
-> ⚠️ **Experimental platforms**: ESP32-S2 and ESP32-C5 have CSI support but have not been extensively tested. 
->
-> ESP32-C5: `improv_serial` (USB provisioning) not yet supported by ESPHome. Use BLE or WiFi AP provisioning instead.
+<a name="3-build-and-flash"></a>
 
----
+### 4. Build and flash
 
-### 3. Build and flash
-
-```bash
-esphome run espectre-c6.yaml  # or espectre-s3.yaml
-```
-
----
-
-### 4. Configure WiFi
-
-After flashing, configure WiFi using one of these methods:
-
-| Method | How |
-|--------|-----|
-| **BLE** (easiest) | Use ESPHome app or Home Assistant Companion app |
-| **USB** | Go to [web.esphome.io](https://web.esphome.io) → Connect → Configure WiFi |
-| **Captive Portal** | Connect to "ESPectre Fallback" WiFi → Configure in browser |
-
-That's it! The device will be automatically discovered by Home Assistant.
-
----
-
-
+Connect the board over USB. Choose **Install** in Device Builder or follow the [command-line instructions](SETUP.md#install-and-connect). The XIAO connects to Wi-Fi using the credentials you supplied.
 
 ### 5. Place the Sensor
 
-Optimal sensor placement is crucial for reliable movement detection. Recommended Distance from Router, optimal range: 3-8 meters
+Start about 3–8 m from the access point. The best position depends on the layout of the room and where you want to detect movement.
 
-| Distance | Signal | Multipath | Sensitivity | Noise | Recommendation |
-|----------|--------|-----------|-------------|-------|----------------|
-| < 2m | Too strong | Minimal | Low | Low | ❌ Too close |
-| 3-8m | Strong | Good | High | Low | ✅ **Optimal** |
-| > 10-15m | Weak | Variable | Low | High | ❌ Too far |
-
->**Placement Tips**
+> **Placement tips**
 >
->Do:
->- Position sensor in the area to monitor (not necessarily in direct line with router)
->- Height: 1-1.5 meters from ground (desk/table height)
->- External antenna: Use IPEX connector for better reception
->
->Don't:
->- Avoid metal obstacles between router and sensor (refrigerators, metal cabinets)
->- Avoid corners or enclosed spaces (reduces multipath diversity)
+> - Try a desk or shelf about 1–1.5 m above the floor, near the path people walk. The XIAO can also pick up signals reflected by walls and furniture.
+> - Secure the board and cable. Keep the antenna clear of metal cabinets, refrigerators, and other large obstacles.
+> - Avoid enclosed spaces and corners far from the walking path. A nearby fan or a moving curtain can trigger the sensor.
 
----
+Restart the board in its final position. Keep the room still while the default Lightweight detector calibrates. This usually takes about 10 seconds and can take up to 30 seconds if there is movement.
 
 ### 6. Home Assistant Integration
 
-ESPHome provides **automatic Home Assistant integration**. Once the device is flashed and connected to WiFi:
+In **Settings → Devices & services**, [add the discovered ESPHome device](SETUP.md#home-assistant-integration) and enter its API key. You can also [read the states from a terminal](SETUP.md#check-motion-without-home-assistant) without Home Assistant. Wait for **Calibrating** to turn off before testing.
 
-1. Home Assistant will automatically discover the device
-2. Go to **Settings** → **Devices & Services** → **ESPHome**
-3. Click **Configure** on the discovered device
-4. All sensors will be automatically added
+<a name="7-configuration-parameters"></a>
 
-- Please calibrate the device before use. Simply press the `Calibrate` button; the button status will automatically reset once calibration is complete. Note: The room must be unoccupied during calibration.
+### 7. Test motion detection
 
-- If you find that Home Assistant can detect the Espectre device but fails to add it successfully, simply try lowering the `traffic_generator_rate`.
-
-> When collecting CSI data, the CPU operates under a high interrupt load (100 times per second or more). As a result, resource contention occurs between the CSI data collection process and the Home Assistant communication tasks, either at the hardware level or due to limited network bandwidth.
-
-
-- For further automation examples, dashboard examples, and more setup detials, please refer to [SETUP.md](SETUP.md).
-
----
-
-### 7. Configuration Parameters
-
-If you find the accuracy unsatisfactory, you can fine-tune it manually by adjusting the parameters in the YAML file under the `espectre:` section. After adjustments, rebuild and upload the file.
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `traffic_generator_rate` | int | 100 | Packets/sec for CSI generation (0=disabled, use external traffic) |
-| `traffic_generator_mode` | string | dns | Traffic generator mode: `dns` (UDP queries) or `ping` (ICMP) |
-| `publish_interval` | int | auto | Packets between sensor updates (default: same as traffic_generator_rate, or 100 if traffic is 0) |
-| `segmentation_threshold` | float | 1.0 | Motion sensitivity (lower=more sensitive) |
-| `segmentation_window_size` | int | 50 | Moving variance window in packets |
-| `selected_subcarriers` | list | auto | Fixed subcarriers (omit for auto-calibration) |
-| `lowpass_enabled` | bool | false | Enable low-pass filter for noise reduction |
-| `lowpass_cutoff` | float | 11.0 | Low-pass filter cutoff frequency in Hz (5-20) |
-| `hampel_enabled` | bool | false | Enable Hampel outlier filter |
-| `hampel_window` | int | 7 | Hampel filter window size |
-| `hampel_threshold` | float | 4.0 | Hampel filter sensitivity (MAD multiplier) |
-| `gain_lock` | string | auto | AGC/FFT gain lock: `auto`, `enabled`, `disabled` |
-
-For detailed parameter tuning (ranges, recommended values, troubleshooting), see [TUNING.md](TUNING.md).
+Walk through the area you want to monitor. **Movement Score** should rise and **Motion** should turn on. Stand still and check that motion clears. If the sensor misses movement or triggers in an adjacent room, [check placement and sensitivity](SETUP.md#troubleshooting).
 
 ---
 
@@ -211,54 +128,27 @@ For detailed parameter tuning (ranges, recommended values, troubleshooting), see
 
 ### Processing Pipeline
 
-ESPectre uses a focused processing pipeline for motion detection:
+While connected to Wi-Fi, the XIAO pings the gateway. The replies let it measure how the signal changes as people move around the room.
 
-```
-┌─────────────┐
-│  CSI Data   │  Raw Wi-Fi Channel State Information
-└──────┬──────┘
-       │
-       ▼
-┌─────────────┐
-│  Gain Lock  │  AGC/FFT stabilization (~3 seconds)
-│             │  Locks hardware gain for stable measurements
-└──────┬──────┘
-       │
-       ▼
-┌─────────────┐
-│    Auto     │  Automatic subcarrier selection (once at boot)
-│ Calibration │  Selects optimal 12 subcarriers via NBVI
-└──────┬──────┘
-       │
-       ▼
-┌─────────────┐
-│Normalization│  Attenuate if baseline > 0.25 (always enabled)
-│             │  Prevents extreme motion values
-└──────┬──────┘
-       │
-       ▼
-┌─────────────┐
-│   Hampel    │  Turbulence outlier removal
-│   Filter    │  (optional, disabled by default)
-└──────┬──────┘
-       │
-       ▼
-┌─────────────┐
-│  Low-pass   │  Noise reduction (smoothing)
-│   Filter    │  (optional, disabled by default)
-└──────┬──────┘
-       │
-       ▼
-┌─────────────┐
-│Segmentation │  MVS algorithm
-│    (MVS)    │  IDLE ↔ MOTION
-└──────┬──────┘
-       │
-       ▼
-┌─────────────┐
-│ Home        │  Native ESPHome integration
-│ Assistant   │  Binary sensor + Movement/Threshold
-└─────────────┘
+```text
+┌─────────────────┐
+│    CSI Data     │  The XIAO measures the Wi-Fi channel.
+└────────┬────────┘
+         ▼
+┌─────────────────┐
+│   Lightweight   │  Calibration sets a threshold for the room.
+│    detector     │  The detector calculates a movement score.
+└────────┬────────┘
+         ▼
+┌─────────────────┐
+│     Motion      │  Consecutive readings above or below the
+│                 │  threshold turn the motion sensor on or off.
+└────────┬────────┘
+         ▼
+┌─────────────────┐
+│   ESPHome API   │  Read the results in Home Assistant or
+│                 │  from the command line.
+└─────────────────┘
 ```
 
 ### Single or Multiple Sensors
@@ -279,18 +169,13 @@ ESPectre uses a focused processing pipeline for motion detection:
          └────────────────────┘
 ```
 
-Each sensor is automatically discovered by Home Assistant with:
-- Binary sensor for motion detection
-- Movement score sensor
-- Adjustable threshold (number entity)
+Give each device [a unique name and API key](SETUP.md#configure-wi-fi-and-encryption). Start with one board and check coverage in the intended room before adding more.
 
-### Automatic Subcarrier Selection
+<a name="automatic-subcarrier-selection"></a>
 
-ESPectre implements the **NBVI (Normalized Baseline Variability Index)** algorithm for automatic subcarrier selection, achieving near-optimal performance (F1=98.2%) with **zero manual configuration**.
+### Automatic Calibration
 
-> ⚠️ **IMPORTANT**: Keep the room **quiet and still** for 10 seconds after device boot. The auto-calibration runs during this time and movement will affect detection accuracy.
-
-For NBVI algorithm details, see [ALGORITHMS.md](ALGORITHMS.md#nbvi-automatic-subcarrier-selection).
+A Wi-Fi channel contains many narrow frequency bands called subcarriers. The Lightweight detector samples a fixed set of subcarriers. During calibration, it measures how much the signal varies in a still room and uses that baseline to set the motion threshold.
 
 ---
 
@@ -298,12 +183,11 @@ For NBVI algorithm details, see [ALGORITHMS.md](ALGORITHMS.md#nbvi-automatic-sub
 
 ### Practical Examples
 
-- **Home security**: Get an alert if someone enters while you're away
-- **Elderly care**: Monitor activity to detect falls or prolonged inactivity
-- **Smart automation**: Turn on lights/heating only when someone is present
-- **Energy saving**: Automatically turn off devices in empty rooms
-- **Child monitoring**: Alert if they leave the room during the night
-- **Climate control**: Heat/cool only occupied zones
+- **[Hallway lighting](SETUP.md#automation-example).** Turn on a light when **Motion** turns on. Switch it off after five minutes without movement.
+- **Activity notifications.** Have Home Assistant send a notification when the sensor detects movement in your workshop while you're away.
+- **Room activity.** Compare motion events from several rooms in the Home Assistant history view.
+
+A person sitting still may stop triggering the sensor. Use motion events to start an automation and allow for pauses before switching anything off.
 
 ---
 
@@ -353,20 +237,18 @@ CSI data represents only the properties of the transmission medium and does not 
 
 ## Technical Deep Dive
 
-For algorithm details (MVS, NBVI, Hampel filter), see [ALGORITHMS.md](ALGORITHMS.md).
-
-For performance metrics (confusion matrix, F1-score, benchmarks), see [PERFORMANCE.md](PERFORMANCE.md).
+The [ESPHome component reference](https://esphome.io/components/espectre/) explains motion detection, configuration options, and entities. The XIAO example is adapted from [ESPectre](https://espectre.dev/) by Francesco Pace.
 
 ---
 
-
 ## Documentation
 
-
-| Document | Description |
-|----------|-------------|
-| [Intro](README.md) | (This file) Project overview, quick start |
-| [Setup Guide](SETUP.md) | Installation and configuration with ESPHome |
-| [Tuning Guide](TUNING.md) | Parameter tuning for optimal detection |
-| [Performance](PERFORMANCE.md) | Benchmarks, confusion matrix, F1-score |
-| [The Game](docs/game/README.md) | Browser game, USB streaming API, interactive threshold tuning |
+| Document | Version | Description |
+|----------|---------|-------------|
+| [Intro](README.md) | 3.x | Project overview, hardware comparison, and quick start |
+| [Setup Guide](SETUP.md) | 3.x | Installation, migration, Home Assistant automation, and troubleshooting |
+| [ESPHome component](https://esphome.io/components/espectre/) | 3.x | Current configuration options and entities |
+| [Algorithm Notes](ALGORITHMS.md) | 2.x archive | Original signal processing and calibration |
+| [Tuning Guide](TUNING.md) | 2.x archive | Parameters for the earlier detector |
+| [Performance](PERFORMANCE.md) | 2.x archive | Benchmarks, confusion matrix, and F1 score for the earlier detector |
+| [The Game](docs/game/README.md) | 2.x archive | Browser game and USB streaming example |
